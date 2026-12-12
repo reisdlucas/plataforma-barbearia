@@ -88,7 +88,32 @@ Frontend: `http://localhost:4200`
 Backend: `http://localhost:8080`  
 PostgreSQL: `localhost:5432`
 
-A configuração Compose serve ao desenvolvimento local. Os valores do `.env.example` são fictícios e não podem ser usados em produção. O schema e as migrations de produto entram na etapa de banco e identidade.
+A configuração Compose serve ao desenvolvimento local. Os valores do `.env.example` são fictícios e não podem ser usados em produção. As migrations da etapa atual criam identidade e autenticação; os demais módulos de produto serão adicionados nas etapas seguintes.
+
+### Configuração de autenticação local
+
+O backend usa sessão HTTP com cookie `HttpOnly` e proteção CSRF. Em ambiente local HTTP, mantenha `SESSION_COOKIE_SECURE=false`; use `true` em ambientes HTTPS. Se o frontend for servido em outra origem, informe as origens exatas separadas por vírgula em `CORS_ALLOWED_ORIGINS`; não use `*` porque as sessões usam credenciais.
+
+Gere uma chave aleatória de 32 bytes para proteger segredos TOTP e códigos enviados por e-mail:
+
+```bash
+openssl rand -base64 32
+```
+
+Copie o resultado para `AUTH_ENCRYPTION_KEY_BASE64` no `.env`. Sem essa chave, o cadastro e a autenticação por MFA ficam indisponíveis. Preserve a chave em um gerenciador de segredos e mantenha cópia protegida: perder a chave impede descriptografar segredos TOTP já cadastrados.
+
+Para criar o primeiro administrador global, informe temporariamente `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_TERMS_VERSION` e `BOOTSTRAP_PRIVACY_VERSION` no `.env` antes de subir o backend. A senha deve cumprir a política inicial de complexidade. O bootstrap só cria a conta quando ainda não há administrador global; se o e-mail já pertencer a outra conta e não houver administrador, a inicialização falha sem elevar a conta. Depois da primeira criação, remova as cinco variáveis do `.env`. Administradores e gerentes precisam configurar MFA no primeiro acesso.
+
+O envio de recuperação de senha, convites, códigos MFA e alertas usa SMTP. Configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_FROM` e, quando aplicável, usuário, senha e STARTTLS. Como o backend roda em container, para alcançar um SMTP instalado no host Windows/macOS, use `host.docker.internal` como `MAIL_HOST`; `localhost` apontaria para o próprio container. O Compose não inclui um servidor SMTP.
+
+As migrations `V1` e `V2` são aplicadas automaticamente pelo Flyway na inicialização. Os testes de integração do backend exigem Docker ativo e executam contra PostgreSQL 18.7 via Testcontainers:
+
+```bash
+cd backend
+./mvnw -B verify
+```
+
+No Windows, execute `mvnw.cmd -B verify`. O backend de autenticação fornece API; a interface de login e os fluxos Angular serão construídos nas etapas de frontend previstas no plano.
 
 ### Validações
 

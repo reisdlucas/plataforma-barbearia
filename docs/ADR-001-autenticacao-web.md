@@ -13,7 +13,10 @@ A aplicação é web first-party e precisa permitir que cada usuário consulte e
 - Manter proteção CSRF ativa e transportar o token CSRF em memória no frontend; a API expõe o token por endpoint dedicado.
 - Configurar a sessão para não expirar por inatividade, como exige RF-01.
 - Persistir em `user_sessions` somente o SHA-256 do ID da sessão, junto de metadados mínimos do dispositivo e revogação. Um filtro valida a sessão registrada nas requisições autenticadas.
-- Encerrar uma sessão marca seu registro como revogado e invalida a sessão corrente quando aplicável. O identificador bruto do cookie não é gravado em banco nem em logs.
+- Logout revoga somente a sessão corrente; o encerramento individual e de outras sessões usa operações próprias. O identificador bruto do cookie não é gravado em banco nem em logs.
+- CORS é configurado por origens exatas em `CORS_ALLOWED_ORIGINS`, com credenciais e cabeçalhos CSRF; não aceita wildcard.
+- MFA obrigatório para `ADMIN_GLOBAL` e `GERENTE` oferece TOTP ou e-mail verificado. Clientes e barbeiros podem configurar MFA opcionalmente em sessão autenticada. Os endpoints de configuração por desafio recusam substituir um fator já ativo.
+- O bootstrap do primeiro administrador é opcional e depende das variáveis `BOOTSTRAP_ADMIN_*`, `BOOTSTRAP_TERMS_VERSION` e `BOOTSTRAP_PRIVACY_VERSION`; não existem credenciais padrão e o aceite de documentos fica registrado.
 
 ## Consequências
 
