@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-barbearias}
+      POSTGRES_USER: ${POSTGRES_USER:-barbearias}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-barbearias_local}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-barbearias} -d ${POSTGRES_DB:-barbearias}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      DATABASE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-barbearias}
+      DATABASE_USER: ${POSTGRES_USER:-barbearias}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-barbearias_local}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      target: development
+    ports:
+      - "${FRONTEND_PORT:-4200}:4200"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  frontend_node_modules:

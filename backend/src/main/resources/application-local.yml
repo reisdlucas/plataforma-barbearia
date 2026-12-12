@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/barbearias}
+    username: ${DATABASE_USER:barbearias}
+    password: ${DATABASE_PASSWORD:barbearias_local}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+server:
+  port: ${BACKEND_PORT:8080}
