@@ -76,6 +76,8 @@ Os testes de integração usam Testcontainers e precisam do Docker ativo. Execut
 
 No Windows, use `mvnw.cmd -B verify`.
 
+O `verify` também gera o relatório de cobertura JaCoCo em `backend/target/site/jacoco/index.html`.
+
 ### Frontend
 
 Execute em `frontend` com Node.js 24.24.0:
