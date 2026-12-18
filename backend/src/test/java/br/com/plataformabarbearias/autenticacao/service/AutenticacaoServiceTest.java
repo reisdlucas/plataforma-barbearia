@@ -24,6 +24,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mail.MailSendException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -42,13 +43,14 @@ class AutenticacaoServiceTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private EmailTransacional emailTransacional;
     @Mock private SessaoRepository sessaoRepository;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     private AutenticacaoService service;
 
     @BeforeEach
     void configurar() {
         service = new AutenticacaoService(usuarioRepository, authenticationManager, passwordEncoder,
-                emailTransacional, sessaoRepository);
+                emailTransacional, sessaoRepository, eventPublisher);
     }
 
     @Test

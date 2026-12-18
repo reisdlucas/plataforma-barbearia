@@ -128,16 +128,17 @@ A confirmação de um agendamento deve ser transacional. Implementar estratégia
 ## 13. Migrations
 Flyway:
 - `V1__create_identity_and_auth.sql`
-- `V2__create_barbershops_and_memberships.sql`
-- `V3__create_customers.sql`
-- `V4__create_services_and_professionals.sql`
-- `V5__create_working_hours_and_absences.sql`
-- `V6__create_appointments_and_items.sql`
-- `V7__create_appointment_events_and_rescheduling.sql`
-- `V8__create_notifications.sql`
-- `V9__create_reviews_and_moderation.sql`
-- `V10__create_support_and_privacy.sql`
-- `V11__create_audit_and_global_settings.sql`
+- `V2__strengthen_mfa_challenges.sql` (migration já existente de endurecimento da autenticação)
+- `V3__create_barbershops_and_memberships.sql`
+- `V4__create_customers.sql`
+- `V5__create_services_and_professionals.sql`
+- `V6__create_working_hours_and_absences.sql`
+- `V7__create_appointments_and_items.sql`
+- `V8__create_appointment_events_and_rescheduling.sql`
+- `V9__create_notifications.sql`
+- `V10__create_reviews_and_moderation.sql`
+- `V11__create_support_and_privacy.sql`
+- `V12__create_audit_and_global_settings.sql`
 - Outras migrations incrementais conforme evolução.
 
 Nunca editar migration já aplicada em ambiente compartilhado; criar nova migration corretiva.

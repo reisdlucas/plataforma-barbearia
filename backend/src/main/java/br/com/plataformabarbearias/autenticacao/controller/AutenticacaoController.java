@@ -199,6 +199,10 @@ public class AutenticacaoController {
     @PreAuthorize("hasRole('ADMIN_GLOBAL')")
     public ResponseEntity<ConviteResponse> criarConvite(@Valid @RequestBody CriarConviteRequest request,
             @AuthenticationPrincipal ContaAutenticada conta, HttpServletRequest servletRequest) {
+        if (!"ADMIN_GLOBAL".equals(request.papel())) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Convites de equipe devem ser criados no contexto da barbearia");
+        }
         limitador.exigirPermissao("convite", servletRequest.getRemoteAddr(), 10, Duration.ofHours(1));
         var convite = autenticacaoService.criarConvite(request.email(), request.papel(),
                 request.barbershopId(), conta.id());

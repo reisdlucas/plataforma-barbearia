@@ -26,6 +26,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.server.ResponseStatusException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,15 +42,18 @@ public class AutenticacaoService {
     private final PasswordEncoder passwordEncoder;
     private final EmailTransacional emailTransacional;
     private final SessaoRepository sessaoRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AutenticacaoService(UsuarioAutenticacaoRepository usuarioRepository,
             AuthenticationManager authenticationManager, PasswordEncoder passwordEncoder,
-            EmailTransacional emailTransacional, SessaoRepository sessaoRepository) {
+            EmailTransacional emailTransacional, SessaoRepository sessaoRepository,
+            ApplicationEventPublisher eventPublisher) {
         this.usuarioRepository = usuarioRepository;
         this.authenticationManager = authenticationManager;
         this.passwordEncoder = passwordEncoder;
         this.emailTransacional = emailTransacional;
         this.sessaoRepository = sessaoRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -151,9 +155,10 @@ public class AutenticacaoService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Convite inválido, expirado ou já utilizado"));
         ContaAutenticada existente = usuarioRepository.buscarPorEmail(convite.email()).orElse(null);
+        UUID userId;
         if (existente == null) {
             validarSenha(senha, nome, convite.email(), null);
-            UUID userId = UUID.randomUUID();
+            userId = UUID.randomUUID();
             usuarioRepository.criarContaConvidada(userId, nome.trim(), convite.email(),
                     passwordEncoder.encode(senha), convite.papel(), convite.convidadoPor(),
                     versaoTermos, versaoPrivacidade);
@@ -162,15 +167,20 @@ public class AutenticacaoService {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
                         "Não foi possível validar as credenciais da conta existente");
             }
-            try {
-                usuarioRepository.adicionarPapel(existente.id(), convite.papel(), convite.convidadoPor());
-            } catch (DuplicateKeyException exception) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "A conta já possui este papel");
+            if (!existente.papeis().contains(convite.papel())) {
+                try {
+                    usuarioRepository.adicionarPapel(existente.id(), convite.papel(), convite.convidadoPor());
+                } catch (DuplicateKeyException exception) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "A conta já possui este papel");
+                }
             }
+            userId = existente.id();
         }
         if (!usuarioRepository.aceitarConvite(convite.id())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "O convite já foi aceito ou expirou");
         }
+        eventPublisher.publishEvent(new ConviteAceitoEvent(convite.id(), userId, convite.email(),
+                convite.papel(), convite.barbershopId(), convite.convidadoPor(), nome.trim()));
     }
 
     public ContaAutenticada autenticar(String emailInformado, String senha) {

@@ -37,7 +37,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -384,6 +386,146 @@ class PlataformaBarbeariasApplicationTest {
                                 .formatted(tokenDesafio, gerarTotp(inicio.get("segredo").asText()))))
                 .andExpect(status().isOk()).andReturn());
         assertThat(confirmado.get("codigosRecuperacao").size()).isEqualTo(10);
+    }
+
+    @Test
+    void barbeariasConvitesEquipeEPerfisRespeitamEscopoDoTenant() throws Exception {
+        String adminEmail = criarAdminComEmailVerificado();
+        MockHttpSession adminSessao = autenticarComTotp(adminEmail, "Barbearia!Segura2026");
+
+        JsonNode primeira = criarBarbearia(adminSessao, "Barbearia QA Um", "gerente-um@example.invalid", "Gerente Um");
+        JsonNode segunda = criarBarbearia(adminSessao, "Barbearia QA Dois", "gerente-dois@example.invalid",
+                "Gerente Dois");
+        UUID primeiraId = UUID.fromString(primeira.get("barbearia").get("id").asText());
+        UUID segundaId = UUID.fromString(segunda.get("barbearia").get("id").asText());
+
+        assertThat(primeira.get("barbearia").get("status").asText()).isEqualTo("PENDING");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM barbershop_memberships", Integer.class))
+                .isZero();
+
+        aceitarConvite(emailFalso.tokenConvite("gerente-um@example.invalid"), "Gerente Um");
+        aceitarConvite(emailFalso.tokenConvite("gerente-dois@example.invalid"), "Gerente Dois");
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM barbershops WHERE id = ?", String.class,
+                primeiraId)).isEqualTo("ACTIVE");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM barbershop_memberships "
+                + "WHERE role_code = 'GERENTE' AND status = 'ACTIVE'", Integer.class)).isEqualTo(2);
+
+        MockHttpSession primeiraSessao = autenticarComTotp("gerente-um@example.invalid", "Gerente!Segura2026");
+        MockHttpSession segundaSessao = autenticarComTotp("gerente-dois@example.invalid", "Gerente!Segura2026");
+        mockMvc.perform(get("/api/v1/barbershops/" + primeiraId).session(primeiraSessao))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/barbershops/" + segundaId).session(primeiraSessao))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/barbershops/" + primeiraId).session(segundaSessao))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(put("/api/v1/barbershops/" + primeiraId).with(csrf()).session(primeiraSessao)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nome":"Barbearia QA Um","cnpj":null,"telefone":"+550000000001",
+                                 "email":null,"cep":"00000000","logradouro":"Rua de Teste",
+                                 "numero":"1","complemento":null,"bairro":"Centro",
+                                 "cidade":"Cidade QA","uf":"SP","fusoHorario":"America/Sao_Paulo",
+                                 "descricaoPublica":"Perfil público de teste","whatsapp":"+550000000002",
+                                 "site":"https://example.invalid","instagram":null,"facebook":null}
+                                """))
+                .andExpect(status().isOk());
+        JsonNode perfilPublico = ler(mockMvc.perform(get("/api/v1/public/barbershops/" + primeiraId))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(perfilPublico.get("descricaoPublica").asText()).isEqualTo("Perfil público de teste");
+
+        mockMvc.perform(post("/api/v1/barbershops/" + primeiraId + "/barbers").with(csrf())
+                        .session(primeiraSessao).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nome":"Barbeiro QA","email":"barbeiro@example.invalid",
+                                 "telefone":"+550000000003"}
+                                """))
+                .andExpect(status().isAccepted());
+        aceitarConvite(emailFalso.tokenConvite("barbeiro@example.invalid"), "Barbeiro QA");
+
+        JsonNode barbeiros = ler(mockMvc.perform(get("/api/v1/barbershops/" + primeiraId + "/barbers")
+                        .session(primeiraSessao)).andExpect(status().isOk()).andReturn());
+        assertThat(barbeiros).hasSize(1);
+        assertThat(barbeiros.get(0).get("nome").asText()).isEqualTo("Barbeiro QA");
+        mockMvc.perform(get("/api/v1/barbershops/" + segundaId + "/barbers").session(primeiraSessao))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/api/v1/barbershops/" + segundaId + "/status").with(csrf()).session(adminSessao)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"SUSPENDED\"}"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/public/barbershops/" + segundaId)).andExpect(status().isNotFound());
+        assertThat(emailFalso.tokenConvite("gerente-um@example.invalid")).isNotBlank();
+    }
+
+    private JsonNode criarBarbearia(MockHttpSession adminSessao, String nome, String gerenteEmail,
+            String gerenteNome) throws Exception {
+        String cnpj = String.format(java.util.Locale.ROOT, "%014d",
+                Math.floorMod(UUID.randomUUID().getLeastSignificantBits(), 100_000_000_000_000L));
+        String corpo = """
+                {"nome":"%s","cnpj":"%s","telefone":"+550000000010","email":null,
+                 "cep":"00000000","logradouro":"Rua de Teste","numero":"1","complemento":null,
+                 "bairro":"Centro QA","cidade":"Cidade QA","uf":"sp",
+                 "fusoHorario":"America/Sao_Paulo",
+                 "gerente":{"nome":"%s","cpf":"%s","telefone":"+550000000011","email":"%s"}}
+                """.formatted(nome, cnpj, gerenteNome, gerarCpfSintetico(), gerenteEmail);
+        return ler(mockMvc.perform(post("/api/v1/barbershops").with(csrf()).session(adminSessao)
+                        .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated()).andReturn());
+    }
+
+    private MockHttpSession autenticarComTotp(String email, String senha) throws Exception {
+        JsonNode desafio = ler(entrar(email, senha));
+        String token = desafio.get("tokenDesafio").asText();
+        JsonNode inicio = ler(mockMvc.perform(post("/api/v1/auth/mfa/totp/enroll").with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tokenDesafio\":\"%s\"}".formatted(token)))
+                .andExpect(status().isOk()).andReturn());
+        MvcResult resultado = mockMvc.perform(post("/api/v1/auth/mfa/totp/confirm").with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tokenDesafio\":\"%s\",\"codigo\":\"%s\"}"
+                                .formatted(token, gerarTotp(inicio.get("segredo").asText()))))
+                .andExpect(status().isOk()).andReturn();
+        return (MockHttpSession) resultado.getRequest().getSession(false);
+    }
+
+    private void aceitarConvite(String token, String nome) throws Exception {
+        mockMvc.perform(post("/api/v1/auth/invitations/accept").with(csrf()).with(this::definirIpDoTeste)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"%s","nome":"%s","senha":"Gerente!Segura2026",
+                                 "versaoTermos":"termos-qa-v1","versaoPrivacidade":"privacidade-qa-v1"}
+                                """.formatted(token, nome)))
+                .andExpect(status().isNoContent());
+    }
+
+    private String gerarCpfSintetico() {
+        java.security.SecureRandom aleatorio = new java.security.SecureRandom();
+        StringBuilder digitosBase = new StringBuilder();
+        for (int indice = 0; indice < 9; indice++) {
+            digitosBase.append(aleatorio.nextInt(10));
+        }
+        String base = digitosBase.toString();
+        while (base.chars().distinct().count() == 1) {
+            digitosBase.setLength(0);
+            for (int indice = 0; indice < 9; indice++) {
+                digitosBase.append(aleatorio.nextInt(10));
+            }
+            base = digitosBase.toString();
+        }
+        StringBuilder cpf = new StringBuilder(base);
+        int soma = 0;
+        for (int indice = 0; indice < 9; indice++) {
+            soma += (base.charAt(indice) - '0') * (10 - indice);
+        }
+        int resto = soma % 11;
+        cpf.append(resto < 2 ? 0 : 11 - resto);
+        soma = 0;
+        for (int indice = 0; indice < 10; indice++) {
+            soma += (cpf.charAt(indice) - '0') * (11 - indice);
+        }
+        resto = soma % 11;
+        cpf.append(resto < 2 ? 0 : 11 - resto);
+        return cpf.toString();
     }
 
     private String criarAdminComEmailVerificado() {
